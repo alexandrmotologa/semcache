@@ -290,7 +290,7 @@ export default function ComparatorPage() {
         className="panel-surface rounded-lg p-4"
       >
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-          <div className="lg:col-span-6">
+          <div className="lg:col-span-5">
             <label htmlFor="query-input" className="mb-1 block text-xs font-medium text-[#9BA3AF]">
               Incoming query
             </label>
@@ -323,7 +323,7 @@ export default function ComparatorPage() {
             </select>
           </div>
 
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-3">
             <label htmlFor="preset-select" className="mb-1 block text-xs font-medium text-[#9BA3AF]">
               Model preset
             </label>
@@ -687,7 +687,7 @@ export default function ComparatorPage() {
                       <button
                         type="button"
                         onClick={() => handleDeleteEntry(entry.id)}
-                        aria-label={`Delete ${entry.query_raw}`}
+                        aria-label={`Delete ${entry.query_raw} (${entry.tenant_id}, KB v${entry.kb_version})`}
                         className="btn-nowrap cursor-pointer rounded border border-transparent p-1 text-[#9BA3AF] hover:border-[#30363D] hover:text-[#F85149]"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />

@@ -15,10 +15,10 @@ export function NavBar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-[#30363D] bg-[#0D1117]/95 backdrop-blur">
-      <div className="mx-auto flex h-14 w-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-2 px-4 py-2 sm:h-14 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-6 sm:py-0 lg:px-8">
         <Link
           href="/"
-          className="btn-nowrap flex items-center gap-2.5 text-[#E6EDF3] hover:text-white"
+          className="btn-nowrap flex items-center gap-2.5 self-start text-[#E6EDF3] hover:text-white sm:self-auto"
         >
           <span
             aria-hidden="true"
@@ -37,7 +37,7 @@ export function NavBar() {
 
         <nav
           aria-label="Primary"
-          className="flex items-center gap-1 overflow-x-auto"
+          className="flex flex-wrap items-center gap-1"
         >
           {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
             const active = pathname === href;
@@ -46,7 +46,7 @@ export function NavBar() {
                 key={href}
                 href={href}
                 aria-current={active ? "page" : undefined}
-                className={`btn-nowrap inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3 sm:text-sm ${
+                className={`btn-nowrap inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition-colors sm:px-3 sm:py-1.5 sm:text-sm ${
                   active
                     ? "border-[#38BDF8]/60 bg-[#1F2937] text-[#E6EDF3]"
                     : "border-transparent text-[#9BA3AF] hover:bg-[#161B22] hover:text-[#E6EDF3]"

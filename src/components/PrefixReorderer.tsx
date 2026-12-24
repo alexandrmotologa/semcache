@@ -39,33 +39,37 @@ export function PrefixReorderer({
             key={block.id}
             className="rounded-lg border border-[#30363D] bg-[#0D1117] p-3"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                <span className="font-mono-num text-[11px] text-[#7D8590]">
-                  #{index + 1}
-                </span>
-                <input
-                  type="text"
-                  value={block.label}
-                  aria-label={`Label for block ${index + 1}`}
-                  onChange={(e) => onUpdateLabel(index, e.target.value)}
-                  className="input-field min-w-[160px] flex-1 rounded px-2 py-1 text-sm font-medium"
-                />
-                <span className="btn-nowrap rounded border border-[#30363D] bg-[#161B22] px-2 py-0.5 font-mono-num text-[11px] text-[#9BA3AF]">
-                  {tokens.toLocaleString()} tok
-                </span>
-                {isCached ? (
-                  <span className="btn-nowrap rounded border border-[#38BDF8]/45 bg-[#38BDF8]/10 px-2 py-0.5 font-mono-num text-[11px] text-[#38BDF8]">
-                    Prefix Cached
+            <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+              <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className="font-mono-num shrink-0 text-[11px] text-[#7D8590]">
+                    #{index + 1}
                   </span>
-                ) : block.volatility === "static" && invalidatedBy ? (
-                  <span className="btn-nowrap rounded border border-[#F85149]/45 bg-[#F85149]/10 px-2 py-0.5 text-[11px] text-[#F85149]">
-                    Invalidated by {invalidatedBy}
+                  <input
+                    type="text"
+                    value={block.label}
+                    aria-label={`Label for block ${index + 1}`}
+                    onChange={(e) => onUpdateLabel(index, e.target.value)}
+                    className="input-field min-w-0 flex-1 rounded px-2 py-1 text-sm font-medium"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="btn-nowrap rounded border border-[#30363D] bg-[#161B22] px-2 py-0.5 font-mono-num text-[11px] text-[#9BA3AF]">
+                    {tokens.toLocaleString()} tok
                   </span>
-                ) : null}
+                  {isCached ? (
+                    <span className="btn-nowrap rounded border border-[#38BDF8]/45 bg-[#38BDF8]/10 px-2 py-0.5 font-mono-num text-[11px] text-[#38BDF8]">
+                      Prefix Cached
+                    </span>
+                  ) : block.volatility === "static" && invalidatedBy ? (
+                    <span className="rounded border border-[#FF7B72]/45 bg-[#F85149]/10 px-2 py-0.5 text-[11px] text-[#FF7B72]">
+                      Invalidated by {invalidatedBy}
+                    </span>
+                  ) : null}
+                </div>
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
                   onClick={() => onToggleVolatility(index)}
@@ -76,6 +80,7 @@ export function PrefixReorderer({
                   }`}
                 >
                   {block.volatility === "static" ? "Static" : "Dynamic"}
+                  <span className="sr-only"> toggle for {block.label}</span>
                 </button>
                 <button
                   type="button"

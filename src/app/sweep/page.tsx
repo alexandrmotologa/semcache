@@ -322,7 +322,7 @@ export default function SweepPage() {
                       <td className="py-2 pr-3 text-right text-[#38BDF8]">
                         {np.true_hit_rate_pct.toFixed(1)}%
                       </td>
-                      <td className="py-2 pr-3 text-right text-[#F85149]">
+                      <td className="py-2 pr-3 text-right text-[#FF7B72]">
                         {np.poison_rate_pct.toFixed(1)}%
                       </td>
                       <td className="py-2 pr-3 text-right text-[#22C55E]">
@@ -456,7 +456,7 @@ export default function SweepPage() {
                       <span
                         className="btn-nowrap rounded border px-1.5 py-0.5 font-mono-num text-[10px]"
                         style={{
-                          color: c.naive_verdict_at_90 === "POISON_HIT" ? "#F85149" : "#9BA3AF",
+                          color: c.naive_verdict_at_90 === "POISON_HIT" ? "#FF7B72" : "#9BA3AF",
                           borderColor:
                             c.naive_verdict_at_90 === "POISON_HIT"
                               ? "rgba(248,81,73,0.45)"

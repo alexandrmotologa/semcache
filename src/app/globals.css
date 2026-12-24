@@ -100,13 +100,13 @@
 
 .input-field {
   background-color: #0D1117;
-  border: 1px solid var(--border-crisp);
+  border: 1px solid #6E7681;
   color: var(--ink-primary);
   transition: border-color 150ms ease;
 }
 
 .input-field:hover {
-  border-color: #484F58;
+  border-color: #8B949E;
 }
 
 .input-field:focus {

@@ -26,9 +26,9 @@ const VERDICT_META: Record<
   },
   POISON_HIT: {
     label: "Poison Hit",
-    bg: "rgba(248, 81, 73, 0.15)",
-    text: "#F85149",
-    border: "rgba(248, 81, 73, 0.55)",
+    bg: "rgba(248, 81, 73, 0.14)",
+    text: "#FF7B72",
+    border: "rgba(255, 123, 114, 0.55)",
   },
   BLOCKED_MISS: {
     label: "Blocked by Guard",
@@ -159,7 +159,7 @@ export function PoisonCompareCard({
                 borderColor: outcome.is_poisoned
                   ? "rgba(248, 81, 73, 0.5)"
                   : "rgba(227, 179, 65, 0.45)",
-                color: outcome.is_poisoned ? "#F85149" : "#E3B341",
+                color: outcome.is_poisoned ? "#FF7B72" : "#E3B341",
               }}
             >
               {MISMATCH_LABELS[code] || code}

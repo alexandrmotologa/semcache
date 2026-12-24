@@ -228,13 +228,13 @@ export default function PrefixPage() {
       {audit && (
         <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <div className="panel-surface rounded-lg p-4">
-            <div className="flex items-baseline justify-between gap-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
               <h2 className="font-display text-sm font-semibold text-[#E6EDF3]">
                 Current layout
               </h2>
               <span
                 className="font-mono-num text-xs"
-                style={{ color: audit.current_meets_minimum ? "#38BDF8" : "#F85149" }}
+                style={{ color: audit.current_meets_minimum ? "#38BDF8" : "#FF7B72" }}
               >
                 {audit.current_prefix_pct.toFixed(1)}% prefix ({audit.current_effective_cached_tokens.toLocaleString()} eff. tok)
               </span>
@@ -262,7 +262,7 @@ export default function PrefixPage() {
           </div>
 
           <div className="panel-surface rounded-lg p-4">
-            <div className="flex items-baseline justify-between gap-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
               <h2 className="font-display text-sm font-semibold text-[#E6EDF3]">
                 Optimal static-first layout
               </h2>

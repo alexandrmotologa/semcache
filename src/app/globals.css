@@ -1,0 +1,125 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #0D1117;
+  --bg-panel: #161B22;
+  --bg-elevated: #1F2937;
+  --border-crisp: #30363D;
+  --border-subtle: #21262D;
+  --ink-primary: #E6EDF3;
+  --ink-muted: #9BA3AF;
+  --ink-dim: #7D8590;
+  --accent-mint: #22C55E;
+  --accent-sky: #38BDF8;
+  --accent-crimson: #F85149;
+  --accent-amber: #E3B341;
+}
+
+@layer base {
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    color-scheme: dark;
+    overflow-x: clip;
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
+    min-height: 100vh;
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    caret-color: var(--accent-sky);
+  }
+
+  ::selection {
+    background-color: rgba(56, 189, 248, 0.28);
+    color: var(--ink-primary);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-sky);
+    outline-offset: 2px;
+  }
+
+  /* Custom precision dark scrollbar */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #30363D #0D1117;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: #0D1117;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: #30363D;
+    border-radius: 4px;
+    border: 2px solid #0D1117;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: #484F58;
+  }
+
+  a {
+    text-underline-offset: 3px;
+  }
+}
+
+.font-display {
+  font-family: var(--font-space-grotesk), var(--font-inter), system-ui, sans-serif;
+}
+
+.font-mono-num {
+  font-family: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel-surface {
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-crisp);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px rgba(0, 0, 0, 0.22);
+}
+
+.control-surface {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-crisp);
+}
+
+.btn-nowrap {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.input-field {
+  background-color: #0D1117;
+  border: 1px solid var(--border-crisp);
+  color: var(--ink-primary);
+  transition: border-color 150ms ease;
+}
+
+.input-field:hover {
+  border-color: #484F58;
+}
+
+.input-field:focus {
+  border-color: var(--accent-sky);
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -41,6 +41,9 @@ export default function SweepPage() {
         setSweepResult(res);
         const history = await fetchRuns();
         setRuns(history);
+        if (res.saved && res.run_id) {
+          setNotice(`Saved sweep run ${res.run_id} (recommended threshold ${res.recommended_threshold.toFixed(2)}).`);
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Threshold sweep failed.");
       } finally {
@@ -94,8 +97,9 @@ export default function SweepPage() {
 
   const handleExportCsv = () => {
     if (!sweepResult) return;
+    const tag = sweepResult.run_id ?? "preview";
     downloadCsv(
-      `semcache-sweep-${sweepResult.run_id}.csv`,
+      `semcache-sweep-${tag}.csv`,
       [
         "threshold",
         "naive_true_hit_pct",
@@ -167,7 +171,11 @@ export default function SweepPage() {
           <button
             type="button"
             onClick={() =>
-              sweepResult && downloadJson(`semcache-sweep-${sweepResult.run_id}.json`, sweepResult)
+              sweepResult &&
+              downloadJson(
+                `semcache-sweep-${sweepResult.run_id ?? "preview"}.json`,
+                sweepResult,
+              )
             }
             disabled={!sweepResult}
             className="btn-nowrap inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#30363D] bg-[#161B22] px-3 py-1.5 text-xs font-medium text-[#E6EDF3] hover:bg-[#1F2937] disabled:opacity-50"
@@ -232,11 +240,25 @@ export default function SweepPage() {
         </button>
       </section>
 
+      {sweepResult && sweepResult.kb_version > 1 && (
+        <div
+          role="note"
+          className="rounded-md border border-[#E3B341]/45 bg-[#E3B341]/10 px-3.5 py-2.5 text-sm text-[#E3B341]"
+        >
+          Active workspace is KB v{sweepResult.kb_version}, while seeded cache entries belong to v1. Guarded hit rate drops to 0% until you add v{sweepResult.kb_version} entries or reset the workspace.
+        </div>
+      )}
+
       {/* Key Findings Summary */}
       {sweepResult && (
         <section className="grid grid-cols-1 gap-4 md:grid-cols-4">
           <div className="panel-surface rounded-lg p-4 md:col-span-2">
-            <div className="text-xs text-[#9BA3AF]">Recommended Guarded threshold</div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#9BA3AF]">
+              <span>Recommended Guarded threshold</span>
+              <span className="btn-nowrap rounded border border-[#30363D] bg-[#0D1117] px-1.5 py-0.5 font-mono-num text-[10px]">
+                {sweepResult.saved && sweepResult.run_id ? sweepResult.run_id : "Unsaved preview"}
+              </span>
+            </div>
             <div className="mt-1 flex flex-wrap items-baseline gap-3">
               <span className="font-mono-num text-3xl font-bold text-[#22C55E]">
                 {sweepResult.recommended_threshold.toFixed(2)}
@@ -248,7 +270,7 @@ export default function SweepPage() {
               )}
             </div>
             <p className="mt-1 text-xs text-[#9BA3AF]">
-              Workload: {sweepResult.total_queries} queries ({sweepResult.eligible_queries} eligible, {sweepResult.trap_queries} traps, {sweepResult.no_cache_queries} no_cache)
+              Workload: {sweepResult.total_queries} queries ({sweepResult.eligible_queries} eligible, {sweepResult.trap_queries} traps, {sweepResult.no_cache_queries} no_cache). {sweepResult.recommended_floor_note}
             </p>
           </div>
 
@@ -417,6 +439,34 @@ export default function SweepPage() {
             </button>
           </div>
         </form>
+
+        {customQueries.length > 0 && (
+          <div className="mt-3 space-y-1.5 border-t border-[#21262D] pt-3">
+            {customQueries.map((cq, idx) => (
+              <div
+                key={`${cq.query}-${idx}`}
+                className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#21262D] bg-[#0D1117] px-2.5 py-1.5 text-xs"
+              >
+                <div className="min-w-0 flex-1 text-[#E6EDF3]">
+                  <span>{cq.query}</span>
+                  <span className="ml-2 font-mono-num text-[11px] text-[#9BA3AF]">
+                    {cq.tenant_id} ({cq.category})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCustomQueries((prev) => prev.filter((_, i) => i !== idx))
+                  }
+                  aria-label={`Remove queued probe ${cq.query}`}
+                  className="btn-nowrap cursor-pointer rounded border border-transparent p-1 text-[#9BA3AF] hover:border-[#30363D] hover:text-[#FF7B72]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Collision Trap Details */}

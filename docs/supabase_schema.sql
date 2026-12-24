@@ -468,6 +468,23 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.semcache_count_embeddings(p_workspace_id text)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_count integer;
+BEGIN
+  PERFORM set_config('app.workspace_id', coalesce(p_workspace_id, ''), true);
+  SELECT count(*)::integer INTO v_count
+  FROM public.semcache_embeddings
+  WHERE workspace_id = p_workspace_id;
+  RETURN coalesce(v_count, 0);
+END;
+$$;
+
 -- RPC 9: Increment hit count on semantic hit
 CREATE OR REPLACE FUNCTION public.semcache_increment_hit(
   p_workspace_id text,

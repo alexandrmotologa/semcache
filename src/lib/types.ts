@@ -137,7 +137,7 @@ export interface WorkspaceStateResponse {
   entry_count: number;
   active_entry_count: number;
   expired_entry_count: number;
-  embedding_cache_count: number;
+  embedding_cache_count: number | null;
   tenants: string[];
   presets: PresetSummary[];
   sweep_thresholds: number[];
@@ -172,7 +172,8 @@ export interface CollisionCase {
 }
 
 export interface SweepResponse {
-  run_id: string;
+  run_id: string | null;
+  saved: boolean;
   workspace_id: string;
   kb_version: number;
   preset_id: string;
@@ -183,6 +184,7 @@ export interface SweepResponse {
   no_cache_queries: number;
   uncached_baseline_usd_100k: number;
   recommended_threshold: number;
+  recommended_floor_note: string;
   naive_points: ThresholdMetrics[];
   guarded_points: ThresholdMetrics[];
   collisions: CollisionCase[];
@@ -267,6 +269,7 @@ export interface PrefixAuditResponse {
   savings_per_100k: number;
   savings_per_month: number;
   first_dynamic_label: string | null;
+  warnings: string[];
   current_blocks: AuditedBlock[];
   optimal_blocks: AuditedBlock[];
 }

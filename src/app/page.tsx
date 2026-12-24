@@ -45,6 +45,8 @@ export default function ComparatorPage() {
   const [newTenant, setNewTenant] = useState("tenant_acme");
   const [newTtl, setNewTtl] = useState(3600);
   const [savingEntry, setSavingEntry] = useState(false);
+  const [entryTenantFilter, setEntryTenantFilter] = useState("all");
+  const [entryStatusFilter, setEntryStatusFilter] = useState<"all" | "active" | "stale" | "expired">("all");
 
   const refreshMetadata = useCallback(async () => {
     const [st, sc, ent] = await Promise.all([
@@ -194,6 +196,17 @@ export default function ComparatorPage() {
   const activeOutcome =
     lookupResult && (waterfallMode === "guarded" ? lookupResult.guarded : lookupResult.naive);
 
+  const filteredEntries = entries.filter((entry) => {
+    if (entryTenantFilter !== "all" && entry.tenant_id !== entryTenantFilter) {
+      return false;
+    }
+    const stale = state ? entry.kb_version !== state.kb_version : false;
+    if (entryStatusFilter === "expired") return entry.is_expired;
+    if (entryStatusFilter === "stale") return !entry.is_expired && stale;
+    if (entryStatusFilter === "active") return !entry.is_expired && !stale;
+    return true;
+  });
+
   return (
     <div className="space-y-6">
       {/* Header & Workspace Actions */}
@@ -216,6 +229,11 @@ export default function ComparatorPage() {
           {state && (
             <span className="btn-nowrap rounded border border-[#30363D] bg-[#161B22] px-2.5 py-1.5 font-mono-num text-xs text-[#9BA3AF]">
               {state.active_entry_count} active / {state.entry_count} total
+            </span>
+          )}
+          {state && state.embedding_cache_count !== null && (
+            <span className="btn-nowrap rounded border border-[#30363D] bg-[#161B22] px-2.5 py-1.5 font-mono-num text-xs text-[#38BDF8]">
+              L3 {state.embedding_cache_count} vecs
             </span>
           )}
           <button
@@ -431,6 +449,14 @@ export default function ComparatorPage() {
       )}
 
       {/* Dual Comparison Cards */}
+      {lookupResult?.no_cache && (
+        <div
+          role="note"
+          className="rounded-md border border-[#E3B341]/45 bg-[#E3B341]/10 px-3.5 py-2 text-xs text-[#E3B341]"
+        >
+          Shared pre-cache security gate triggered ({lookupResult.no_cache_reason}). Both Naive and Guarded panels bypass read/write storage to avoid caching PII or live mutations.
+        </div>
+      )}
       {bootstrapping && !lookupResult ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <div className="panel-surface h-64 animate-pulse rounded-lg" />
@@ -554,9 +580,37 @@ export default function ComparatorPage() {
       {/* Cache Entries Inspector + Custom Entry Form */}
       <section className="panel-surface rounded-lg p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-base font-semibold text-[#E6EDF3]">
-            Stored cache entries ({entries.length})
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-display text-base font-semibold text-[#E6EDF3]">
+              Stored cache entries ({filteredEntries.length}/{entries.length})
+            </h2>
+            <select
+              aria-label="Filter entries by tenant"
+              value={entryTenantFilter}
+              onChange={(e) => setEntryTenantFilter(e.target.value)}
+              className="input-field rounded px-2 py-1 text-xs"
+            >
+              <option value="all">All tenants</option>
+              {(state?.tenants ?? ["tenant_acme", "tenant_globex"]).map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filter entries by status"
+              value={entryStatusFilter}
+              onChange={(e) =>
+                setEntryStatusFilter(e.target.value as "all" | "active" | "stale" | "expired")
+              }
+              className="input-field rounded px-2 py-1 text-xs"
+            >
+              <option value="all">All states</option>
+              <option value="active">Active</option>
+              <option value="stale">Stale KB</option>
+              <option value="expired">Expired</option>
+            </select>
+          </div>
           <button
             type="button"
             onClick={() => setShowAddForm((prev) => !prev)}
@@ -615,6 +669,18 @@ export default function ComparatorPage() {
                 onChange={(e) => setNewTtl(Number(e.target.value))}
                 className="input-field font-mono-num w-full rounded px-2.5 py-1.5 text-sm"
               />
+              <div className="mt-1 flex gap-1">
+                {[10, 3600, 86400].map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => setNewTtl(sec)}
+                    className="btn-nowrap cursor-pointer rounded border border-[#30363D] bg-[#161B22] px-1.5 py-0.5 font-mono-num text-[10px] text-[#9BA3AF] hover:text-[#E6EDF3]"
+                  >
+                    {sec === 10 ? "10s" : sec === 3600 ? "1h" : "24h"}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="md:col-span-10">
               <label htmlFor="new-entry-response" className="mb-1 block text-xs text-[#9BA3AF]">
@@ -655,7 +721,14 @@ export default function ComparatorPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#21262D]">
-              {entries.map((entry) => {
+              {filteredEntries.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-4 text-center text-[#9BA3AF]">
+                    No entries match the current tenant and state filters.
+                  </td>
+                </tr>
+              ) : (
+                filteredEntries.map((entry) => {
                 const stale = state ? entry.kb_version !== state.kb_version : false;
                 return (
                   <tr key={entry.id}>
@@ -695,7 +768,8 @@ export default function ComparatorPage() {
                     </td>
                   </tr>
                 );
-              })}
+              })
+              )}
             </tbody>
           </table>
         </div>

@@ -380,7 +380,7 @@ async def run_live_lookup(
             is_poisoned=False,
             threshold=guarded_threshold,
             matched_entry=None,
-            response_text="Bypassed cache read/write due to sensitive PII or live mutation pattern. Routed straight to upstream model.",
+            response_text="Shared pre-cache security gate bypassed both Naive and Guarded paths for sensitive PII or live mutations. Routed straight to upstream model.",
             mismatch_reasons=[no_cache_reason] if no_cache_reason else ["no_cache"],
             layers=bypass_layers,
             waterfall=wf,
@@ -417,21 +417,27 @@ async def run_live_lookup(
             uncached_baseline_ms=baseline_ms,
         )
 
-    # L1 Exact lookup
+    # L1 Exact lookup (Guarded path short-circuits L3 and L2 on an exact hit)
     t_exact = time.perf_counter()
     exact_entry = await storage.exact_lookup(workspace_id, tenant_id.strip().lower(), active_kb_version, query_hash)
     exact_ms = (time.perf_counter() - t_exact) * 1000.0
 
-    # L3 Embedding cache lookup / compute
+    # L3 Embedding cache lookup / compute.
+    # When Guarded hits L1 exactly, we compute the vector in memory for the Naive side-by-side
+    # panel without persisting a redundant L3 entry.
     t_emb = time.perf_counter()
-    cached_vec = await storage.get_embedding(workspace_id, EMBEDDING_MODEL_ID, emb_hash)
-    if cached_vec is not None:
-        embed_hit = True
-        query_vec = cached_vec
-    else:
+    if exact_entry is not None:
         embed_hit = False
         query_vec = embed_text(query_norm)
-        await storage.put_embedding(workspace_id, EMBEDDING_MODEL_ID, emb_hash, query_vec)
+    else:
+        cached_vec = await storage.get_embedding(workspace_id, EMBEDDING_MODEL_ID, emb_hash)
+        if cached_vec is not None:
+            embed_hit = True
+            query_vec = cached_vec
+        else:
+            embed_hit = False
+            query_vec = embed_text(query_norm)
+            await storage.put_embedding(workspace_id, EMBEDDING_MODEL_ID, emb_hash, query_vec)
     embed_ms = (time.perf_counter() - t_emb) * 1000.0
 
     # L2 Semantic vector scan
@@ -461,7 +467,18 @@ async def run_live_lookup(
 
     # --- Naive Mode evaluation ---
     # Naive ignores tenant_id, kb_version, entity_sig, temporal_sig, action_sig, and TTL expiry.
+    # On exact cosine ties (e.g. identical text across two tenants), surface the cross-tenant
+    # collision candidate so the risk is not masked by arbitrary tie ordering.
     naive_best = evaluated[0] if evaluated else None
+    if evaluated:
+        top_sim = evaluated[0][0].cosine_similarity
+        tie_mismatched = [
+            pair
+            for pair in evaluated
+            if abs(pair[0].cosine_similarity - top_sim) < 1e-4 and pair[1]
+        ]
+        if tie_mismatched and exact_entry is None:
+            naive_best = tie_mismatched[0]
     naive_hit = False
     naive_poisoned = False
     naive_verdict = "MISS"

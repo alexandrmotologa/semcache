@@ -9,14 +9,21 @@ from dataclasses import dataclass
 _WS_RE = re.compile(r"\s+")
 _TRAILING_PUNCT_RE = re.compile(r"[?.!,;:]+$")
 
-# Entity identifiers: order IDs, invoices, SKUs, tickets, amounts, percentages
+# Prefixed entity identifiers must include a separator or digit to avoid plain English false positives
+# like "case of", "id for", "portal", "port", or "order".
 _PREFIXED_ID_RE = re.compile(
-    r"(?:#|\b)(?:ord|inv|sku|tkt|acct|usr|sub|po|req|case|id)[-_\s]?[a-z0-9]{2,12}\b",
+    r"(?:#|\b)(?:ord|inv|sku|tkt|acct|usr|sub|po|req|case|id)"
+    r"(?:[-_][a-z0-9]*\d[a-z0-9]*|\d[a-z0-9]*)\b",
     re.IGNORECASE,
 )
 _HASH_TOKEN_RE = re.compile(r"#[a-z0-9][a-z0-9\-_]{1,12}\b", re.IGNORECASE)
 _MONEY_RE = re.compile(r"\$\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\$\d+(?:\.\d{1,2})?")
 _PERCENT_RE = re.compile(r"\b\d+(?:\.\d+)?%")
+_UNIT_NUMBER_RE = re.compile(
+    r"\b(\d+(?:\.\d+)?)\s*(seats?|users?|days?|hours?|mins?|minutes?|months?|years?|"
+    r"gb|mb|tb|kb|requests?|calls?|tier|port)\b|\b(port)\s+(\d{1,5})\b",
+    re.IGNORECASE,
+)
 
 # Temporal markers
 _ISO_DATE_RE = re.compile(r"\b20\d{2}-\d{2}-\d{2}\b")
@@ -45,7 +52,11 @@ _ACTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("payout", re.compile(r"\b(payout|payouts|settle|settlement)\b", re.IGNORECASE)),
     ("sla", re.compile(r"\b(sla|uptime|availability)\b", re.IGNORECASE)),
 )
-_NEGATION_RE = re.compile(r"\b(not|never|without|exclude|except|cannot|can't|don't|do not|no)\b", re.IGNORECASE)
+_NEGATION_RE = re.compile(
+    r"\b(not|never|without|exclude|except|cannot|can't|don't|no)\b",
+    re.IGNORECASE,
+)
+_WORD_RE = re.compile(r"[a-z0-9']+", re.IGNORECASE)
 
 # PII and transactional mutation detectors (never read/write cache)
 _EMAIL_RE = re.compile(r"\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b", re.IGNORECASE)
@@ -87,8 +98,28 @@ def compute_embedding_hash(model_id: str, text_norm: str) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+def _canonical_unit(unit: str) -> str:
+    u = unit.upper()
+    if u.endswith("S") and u not in ("YEARS", "DAYS", "HOURS", "MONTHS", "MINUTES", "MINS", "SEATS", "USERS", "REQUESTS", "CALLS"):
+        return u
+    mapping = {
+        "SEATS": "SEAT",
+        "USERS": "USER",
+        "DAYS": "DAY",
+        "HOURS": "HOUR",
+        "MINS": "MIN",
+        "MINUTES": "MIN",
+        "MONTHS": "MONTH",
+        "YEARS": "YEAR",
+        "REQUESTS": "REQ",
+        "REQUEST": "REQ",
+        "CALLS": "CALL",
+    }
+    return mapping.get(u, u)
+
+
 def extract_numeric_entities(text: str) -> list[str]:
-    """Extract normalized IDs, SKUs, dollar figures, and percentages."""
+    """Extract normalized IDs, SKUs, dollar figures, percentages, and numeric quantities."""
     found: set[str] = set()
     for match in _PREFIXED_ID_RE.findall(text):
         cleaned = re.sub(r"[\s_#]+", "-", match.upper().strip()).strip("-")
@@ -96,13 +127,17 @@ def extract_numeric_entities(text: str) -> list[str]:
         found.add(cleaned)
     for match in _HASH_TOKEN_RE.findall(text):
         token = match.lstrip("#").upper()
-        # Skip if already captured inside a longer prefixed ID
         if not any(token in existing for existing in found):
             found.add(f"ID-{token}")
     for match in _MONEY_RE.findall(text):
         found.add(match.replace(",", "").upper())
     for match in _PERCENT_RE.findall(text):
         found.add(match.upper())
+    for num, unit, port_kw, port_num in _UNIT_NUMBER_RE.findall(text):
+        if port_kw and port_num:
+            found.add(f"PORT-{port_num}")
+        elif num and unit:
+            found.add(f"{num}-{_canonical_unit(unit)}")
     return sorted(found)
 
 
@@ -120,12 +155,30 @@ def extract_temporal_tokens(text: str) -> list[str]:
     return sorted(found)
 
 
+def _is_negated_locally(text: str, start: int, end: int) -> bool:
+    """Check whether a negation token modifies the matched action verb locally."""
+    clause_before = text[:start]
+    # Stop at the nearest clause boundary (comma, semicolon, period, or coordinating contrast)
+    for sep in (",", ";", ".", " but ", " while "):
+        pos = clause_before.lower().rfind(sep)
+        if pos != -1:
+            clause_before = clause_before[pos + len(sep) :]
+    words_before = _WORD_RE.findall(clause_before)[-4:]
+    if any(_NEGATION_RE.fullmatch(w) for w in words_before):
+        return True
+    # Also catch immediate trailing negation like "access without MFA"
+    after_words = _WORD_RE.findall(text[end:])[:2]
+    return any(w.lower() in ("without", "not", "never") for w in after_words)
+
+
 def extract_action_signature(text: str) -> str:
-    """Extract canonical action verb plus negation polarity."""
-    polarity = "neg" if _NEGATION_RE.search(text) else "pos"
+    """Extract canonical action verb plus local negation polarity."""
     for action_name, pattern in _ACTION_PATTERNS:
-        if pattern.search(text):
+        match = pattern.search(text)
+        if match:
+            polarity = "neg" if _is_negated_locally(text, match.start(), match.end()) else "pos"
             return f"{action_name}:{polarity}"
+    polarity = "neg" if _NEGATION_RE.search(text) else "pos"
     return f"general:{polarity}"
 
 

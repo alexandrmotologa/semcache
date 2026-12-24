@@ -62,7 +62,20 @@ def audit_prefix_layout(
 
     static_blocks = [b for b in blocks if b.volatility == "static"]
     dynamic_blocks = [b for b in blocks if b.volatility == "dynamic"]
-    optimal_order = static_blocks + dynamic_blocks
+    role_order = {"system": 0, "tool": 1, "context": 2, "user": 3}
+    optimal_order = sorted(
+        static_blocks,
+        key=lambda b: role_order.get(b.role, 9),
+    ) + dynamic_blocks
+    warnings: list[str] = []
+    if any(b.role == "user" for b in static_blocks):
+        warnings.append(
+            "One or more user-role blocks are marked static and moved ahead of dynamic messages. Confirm user text is truly invariant across requests."
+        )
+    if cur_prefix > 0 and cur_prefix < preset.min_prefix_tokens:
+        warnings.append(
+            f"Current static prefix ({cur_prefix:,} tokens) is below the {preset.provider} minimum threshold ({preset.min_prefix_tokens:,} tokens), so effective cached reads are 0."
+        )
     opt_prefix, opt_effective, _, opt_flags = _score_layout(
         optimal_order,
         preset.min_prefix_tokens,
@@ -140,6 +153,7 @@ def audit_prefix_layout(
         savings_per_100k=round(savings_req * 100_000.0, 2),
         savings_per_month=round(savings_req * requests_per_month, 2),
         first_dynamic_label=first_dyn_label,
+        warnings=warnings,
         current_blocks=current_audited,
         optimal_blocks=optimal_audited,
     )

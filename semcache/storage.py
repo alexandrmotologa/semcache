@@ -113,7 +113,7 @@ class StorageBackend(Protocol):
         embedding: list[float],
     ) -> None: ...
 
-    async def count_embeddings(self, workspace_id: str) -> int: ...
+    async def count_embeddings(self, workspace_id: str) -> int | None: ...
 
     async def save_run(self, workspace_id: str, run_payload: dict[str, Any]) -> None: ...
 
@@ -817,9 +817,15 @@ class SupabaseStorage:
             },
         )
 
-    async def count_embeddings(self, workspace_id: str) -> int:
-        # Count via exact RPC fallback not exposed separately; use 0 if unavailable
-        return 0
+    async def count_embeddings(self, workspace_id: str) -> int | None:
+        try:
+            res = await self._rpc(
+                "semcache_count_embeddings",
+                {"p_workspace_id": workspace_id},
+            )
+            return int(res) if res is not None else None
+        except httpx.HTTPError:
+            return None
 
     async def save_run(self, workspace_id: str, run_payload: dict[str, Any]) -> None:
         await self._rpc(

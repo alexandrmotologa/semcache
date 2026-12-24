@@ -202,7 +202,8 @@ class CollisionCase(BaseModel):
 
 
 class SweepResponse(BaseModel):
-    run_id: str
+    run_id: str | None
+    saved: bool
     workspace_id: str
     kb_version: int
     preset_id: str
@@ -213,6 +214,7 @@ class SweepResponse(BaseModel):
     no_cache_queries: int
     uncached_baseline_usd_100k: float
     recommended_threshold: float
+    recommended_floor_note: str
     naive_points: list[ThresholdMetrics]
     guarded_points: list[ThresholdMetrics]
     collisions: list[CollisionCase]
@@ -282,6 +284,7 @@ class PrefixAuditResponse(BaseModel):
     savings_per_100k: float
     savings_per_month: float
     first_dynamic_label: str | None
+    warnings: list[str]
     current_blocks: list[AuditedBlock]
     optimal_blocks: list[AuditedBlock]
 
@@ -324,7 +327,7 @@ class WorkspaceStateResponse(BaseModel):
     entry_count: int
     active_entry_count: int
     expired_entry_count: int
-    embedding_cache_count: int
+    embedding_cache_count: int | None
     tenants: list[str]
     presets: list[PresetSummary]
     sweep_thresholds: list[float]

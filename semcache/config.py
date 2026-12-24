@@ -44,7 +44,9 @@ TENANT_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{2,48}$")
 DEFAULT_WORKSPACE_ID = "ws_default_local"
 DEFAULT_TENANTS: tuple[str, ...] = ("tenant_acme", "tenant_globex")
 
+MIN_RECOMMENDED_SEMANTIC_FLOOR = 0.88
 RATE_LIMIT_MUTATIONS_PER_MIN = 60
+RATE_LIMIT_LOOKUP_PER_MIN = 120
 RATE_LIMIT_WINDOW_SECONDS = 60
 
 

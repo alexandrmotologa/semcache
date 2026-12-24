@@ -44,6 +44,14 @@ def test_guard_signature_extractors() -> None:
     assert extract_action_signature("Enable MFA for billing") == "enable:pos"
     assert extract_action_signature("Disable MFA for billing") == "disable:pos"
     assert extract_action_signature("Do not cancel order #ORD-101") == "cancel:neg"
+    # Regression checks for plain English false positives and local negation scoping
+    assert extract_numeric_entities("In case of outage, what is the SLA?") == []
+    assert extract_numeric_entities("Show user id for billing portal") == []
+    assert extract_numeric_entities("Allow access on port 443") == ["PORT-443"]
+    assert extract_numeric_entities("Cancel order #ORD-101, do not renew") == ["ORD-101"]
+    assert extract_action_signature("Cancel order #ORD-101, do not renew") == "cancel:pos"
+    assert extract_numeric_entities("Compare 5 seats pricing tier") == ["5-SEAT"]
+    assert extract_numeric_entities("Compare 50 seats pricing tier") == ["50-SEAT"]
 
 
 def test_sensitive_no_cache_detection() -> None:
@@ -133,6 +141,38 @@ def test_threshold_sweep_zero_poison_for_guarded(tmp_path: Path) -> None:
     assert all(pt.poison_rate_pct == 0.0 for pt in res.guarded_points)
     assert res.total_queries >= 25
     assert len(res.collisions) >= 10
+    assert res.recommended_threshold >= 0.88
+    assert res.saved is True
+    assert res.run_id is not None
+
+    # Unsaved preview returns saved=False and run_id=None
+    preview = asyncio.run(
+        run_threshold_sweep(
+            storage=db,
+            workspace_id="ws_pytest_sweep",
+            preset_id=DEFAULT_PRESET_ID,
+            prefix_aligned=True,
+            save_run=False,
+        )
+    )
+    assert preview.saved is False
+    assert preview.run_id is None
+
+    # Ensure tenant tie collision is flagged at 0.90 for Naive
+    tenant_traps = [c for c in res.collisions if c.category == "trap_tenant"]
+    assert any(c.naive_verdict_at_90 == "POISON_HIT" for c in tenant_traps)
+
+
+def test_prefix_auditor_role_order_and_user_warning() -> None:
+    blocks = [
+        PromptBlock(id="u_static", role="user", label="Static User Intro", text="Always respond concisely.", volatility="static"),
+        PromptBlock(id="dyn_ts", role="system", label="Timestamp", text="ts=2026-12-24", volatility="dynamic"),
+        PromptBlock(id="sys_static", role="system", label="System Rules", text="Follow tenant isolation.", volatility="static"),
+    ]
+    res = audit_prefix_layout(blocks, DEFAULT_PRESET_ID, requests_per_month=100_000)
+    assert res.optimal_blocks[0].id == "sys_static"
+    assert res.optimal_blocks[1].id == "u_static"
+    assert any("user-role" in w for w in res.warnings)
 
 
 def test_api_end_to_end_lifecycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -150,6 +190,10 @@ def test_api_end_to_end_lifecycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     r_health = client.get("/api/health")
     assert r_health.status_code == 200
     assert r_health.json()["storage_backend"] == "sqlite_wal"
+
+    # Malformed explicit X-Workspace-Id is rejected with HTTP 400
+    r_bad_ws = client.get("/api/state", headers={"X-Workspace-Id": "bad!"})
+    assert r_bad_ws.status_code == 400
 
     r_state = client.get("/api/state", headers=headers)
     assert r_state.status_code == 200

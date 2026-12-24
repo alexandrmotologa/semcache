@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Plus, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Copy, Plus, RotateCcw, Sparkles } from "lucide-react";
 import { PrefixReorderer } from "@/components/PrefixReorderer";
 import { auditPrefix, fetchPrefixPresets, fetchState } from "@/lib/api";
 import type {
@@ -20,24 +20,46 @@ export default function PrefixPage() {
   const [blocks, setBlocks] = useState<PromptBlock[]>([]);
   const [audit, setAudit] = useState<PrefixAuditResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reqSeqRef = useRef(0);
 
   const runAudit = useCallback(
     async (targetBlocks: PromptBlock[], targetPricing: string, targetReqs: number) => {
       if (targetBlocks.length === 0) return;
+      const seq = ++reqSeqRef.current;
       try {
         const res = await auditPrefix({
           blocks: targetBlocks,
           preset_id: targetPricing,
           requests_per_month: Math.max(100, targetReqs),
         });
+        if (seq !== reqSeqRef.current) return;
         setAudit(res);
         setError(null);
       } catch (err) {
+        if (seq !== reqSeqRef.current) return;
         setError(err instanceof Error ? err.message : "Prefix audit failed.");
       }
     },
     [],
   );
+
+  const scheduleAudit = useCallback(
+    (targetBlocks: PromptBlock[], targetPricing: string, targetReqs: number) => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      debounceRef.current = setTimeout(() => {
+        void runAudit(targetBlocks, targetPricing, targetReqs);
+      }, 200);
+    },
+    [runAudit],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -91,13 +113,13 @@ export default function PrefixPage() {
   const handleUpdateText = (index: number, text: string) => {
     const copy = blocks.map((b, i) => (i === index ? { ...b, text } : b));
     setBlocks(copy);
-    void runAudit(copy, pricingPresetId, requestsPerMonth);
+    scheduleAudit(copy, pricingPresetId, requestsPerMonth);
   };
 
   const handleUpdateLabel = (index: number, label: string) => {
     const copy = blocks.map((b, i) => (i === index ? { ...b, label } : b));
     setBlocks(copy);
-    void runAudit(copy, pricingPresetId, requestsPerMonth);
+    scheduleAudit(copy, pricingPresetId, requestsPerMonth);
   };
 
   const handleRemove = (index: number) => {
@@ -127,9 +149,39 @@ export default function PrefixPage() {
   const handleAutoOptimize = () => {
     const staticBlocks = blocks.filter((b) => b.volatility === "static");
     const dynamicBlocks = blocks.filter((b) => b.volatility === "dynamic");
+    const roleOrder: Record<PromptBlock["role"], number> = {
+      system: 0,
+      tool: 1,
+      context: 2,
+      user: 3,
+    };
+    staticBlocks.sort((a, b) => roleOrder[a.role] - roleOrder[b.role]);
     const reordered = [...staticBlocks, ...dynamicBlocks];
     setBlocks(reordered);
+    setNotice("Reordered static blocks ahead of dynamic blocks (preserving role order).");
     void runAudit(reordered, pricingPresetId, requestsPerMonth);
+  };
+
+  const handleResetPreset = () => {
+    const current = presets.find((p) => p.id === selectedPresetId);
+    if (!current) return;
+    setBlocks(current.blocks);
+    setNotice("Restored preset layout.");
+    void runAudit(current.blocks, pricingPresetId, requestsPerMonth);
+  };
+
+  const handleCopyOptimalJson = async () => {
+    if (!audit) return;
+    const byId = new Map(blocks.map((b) => [b.id, b]));
+    const ordered = audit.optimal_blocks
+      .map((ab) => byId.get(ab.id))
+      .filter((item): item is PromptBlock => Boolean(item));
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(ordered, null, 2));
+      setNotice("Copied optimal static-first prompt JSON to clipboard.");
+    } catch {
+      setError("Clipboard permission denied. Select and copy manually.");
+    }
   };
 
   return (
@@ -144,19 +196,50 @@ export default function PrefixPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleAutoOptimize}
-          className="btn-nowrap inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#38BDF8]/60 bg-[#38BDF8] px-4 py-2 text-sm font-semibold text-[#0D1117] hover:bg-[#0EA5E9]"
-        >
-          <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Move static first</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleResetPreset}
+            className="btn-nowrap inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#30363D] bg-[#161B22] px-3 py-2 text-xs font-medium text-[#E6EDF3] hover:bg-[#1F2937]"
+          >
+            <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Reset preset</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCopyOptimalJson()}
+            disabled={!audit}
+            className="btn-nowrap inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#30363D] bg-[#161B22] px-3 py-2 text-xs font-medium text-[#E6EDF3] hover:bg-[#1F2937] disabled:opacity-50"
+          >
+            <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Copy optimal JSON</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleAutoOptimize}
+            className="btn-nowrap inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#38BDF8]/60 bg-[#38BDF8] px-4 py-2 text-sm font-semibold text-[#0D1117] hover:bg-[#0EA5E9]"
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Move static first</span>
+          </button>
+        </div>
       </section>
 
       {error && (
-        <div role="alert" className="rounded-md border border-[#F85149]/50 bg-[#F85149]/10 px-3.5 py-2.5 text-sm text-[#F85149]">
+        <div role="alert" className="rounded-md border border-[#F85149]/50 bg-[#F85149]/10 px-3.5 py-2.5 text-sm text-[#FF7B72]">
           {error}
+        </div>
+      )}
+      {notice && (
+        <div role="status" className="rounded-md border border-[#22C55E]/40 bg-[#22C55E]/10 px-3.5 py-2.5 text-sm text-[#22C55E]">
+          {notice}
+        </div>
+      )}
+      {audit && audit.warnings.length > 0 && (
+        <div role="note" className="space-y-1 rounded-md border border-[#E3B341]/45 bg-[#E3B341]/10 px-3.5 py-2.5 text-xs text-[#E3B341]">
+          {audit.warnings.map((w) => (
+            <p key={w}>{w}</p>
+          ))}
         </div>
       )}
 
@@ -216,7 +299,7 @@ export default function PrefixPage() {
               onChange={(e) => {
                 const val = Number(e.target.value);
                 setRequestsPerMonth(val);
-                void runAudit(blocks, pricingPresetId, val);
+                scheduleAudit(blocks, pricingPresetId, val);
               }}
               className="input-field font-mono-num w-32 rounded-md px-2.5 py-1.5 text-sm"
             />
@@ -239,7 +322,7 @@ export default function PrefixPage() {
                 {audit.current_prefix_pct.toFixed(1)}% prefix ({audit.current_effective_cached_tokens.toLocaleString()} eff. tok)
               </span>
             </div>
-            <div className="mt-2.5 flex h-6 w-full overflow-hidden rounded border border-[#30363D] bg-[#0D1117]">
+            <div className="relative mt-2.5 flex h-6 w-full overflow-hidden rounded border border-[#30363D] bg-[#0D1117]">
               {audit.current_blocks.map((b) => (
                 <div
                   key={b.id}
@@ -255,9 +338,17 @@ export default function PrefixPage() {
                   className="h-full border-r border-[#0D1117]/70 last:border-r-0"
                 />
               ))}
+              {audit.total_tokens > audit.min_prefix_tokens && (
+                <div
+                  aria-hidden="true"
+                  title={`Provider minimum cutoff: ${audit.min_prefix_tokens.toLocaleString()} tokens`}
+                  style={{ left: `${(audit.min_prefix_tokens / audit.total_tokens) * 100}%` }}
+                  className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-[#E6EDF3]"
+                />
+              )}
             </div>
             <p className="mt-2 font-mono-num text-xs text-[#9BA3AF]">
-              Input cost: ${audit.current_cost_per_1k.toFixed(3)} / 1K req
+              Input cost: ${audit.current_cost_per_1k.toFixed(3)} / 1K req | {audit.total_bytes.toLocaleString()} bytes total
             </p>
           </div>
 
@@ -270,7 +361,7 @@ export default function PrefixPage() {
                 {audit.optimal_prefix_pct.toFixed(1)}% prefix ({audit.optimal_effective_cached_tokens.toLocaleString()} eff. tok)
               </span>
             </div>
-            <div className="mt-2.5 flex h-6 w-full overflow-hidden rounded border border-[#30363D] bg-[#0D1117]">
+            <div className="relative mt-2.5 flex h-6 w-full overflow-hidden rounded border border-[#30363D] bg-[#0D1117]">
               {audit.optimal_blocks.map((b) => (
                 <div
                   key={b.id}
@@ -282,13 +373,21 @@ export default function PrefixPage() {
                   className="h-full border-r border-[#0D1117]/70 last:border-r-0"
                 />
               ))}
+              {audit.total_tokens > audit.min_prefix_tokens && (
+                <div
+                  aria-hidden="true"
+                  title={`Provider minimum cutoff: ${audit.min_prefix_tokens.toLocaleString()} tokens`}
+                  style={{ left: `${(audit.min_prefix_tokens / audit.total_tokens) * 100}%` }}
+                  className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-[#E6EDF3]"
+                />
+              )}
             </div>
             <p className="mt-2 font-mono-num text-xs text-[#E6EDF3]">
               Potential savings:{" "}
               <span className="text-[#22C55E]">
                 ${audit.savings_per_month.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/mo
               </span>{" "}
-              (${audit.savings_per_100k.toFixed(0)} / 100K)
+              (${audit.savings_per_100k.toFixed(0)} / 100K) | Min cutoff {audit.min_prefix_tokens.toLocaleString()} tok
             </p>
           </div>
         </section>

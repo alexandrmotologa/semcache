@@ -16,10 +16,12 @@ from semcache.config import (
     EMBEDDING_MODEL_ID,
     MAX_WORKSPACE_ENTRIES,
     PRICING_PRESETS,
+    RATE_LIMIT_LOOKUP_PER_MIN,
     RATE_LIMIT_MUTATIONS_PER_MIN,
     RATE_LIMIT_WINDOW_SECONDS,
     SWEEP_THRESHOLDS,
     TENANT_ID_PATTERN,
+    WORKSPACE_ID_PATTERN,
     load_settings,
     validate_workspace_id,
 )
@@ -80,6 +82,14 @@ async def security_headers_middleware(request: Request, call_next):
 def get_workspace_id(
     x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
 ) -> str:
+    if x_workspace_id is not None and x_workspace_id.strip():
+        candidate = x_workspace_id.strip()
+        if not WORKSPACE_ID_PATTERN.match(candidate):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid X-Workspace-Id header format.",
+            )
+        return candidate
     return validate_workspace_id(x_workspace_id)
 
 
@@ -93,11 +103,15 @@ def _client_bucket(request: Request, scope: str) -> str:
     return f"{scope}:{digest[:24]}"
 
 
-async def _enforce_rate_limit(request: Request, scope: str) -> None:
+async def _enforce_rate_limit(
+    request: Request,
+    scope: str,
+    limit: int = RATE_LIMIT_MUTATIONS_PER_MIN,
+) -> None:
     bucket = _client_bucket(request, scope)
     allowed = await storage.consume_rate_limit(
         bucket,
-        RATE_LIMIT_MUTATIONS_PER_MIN,
+        limit,
         RATE_LIMIT_WINDOW_SECONDS,
     )
     if not allowed:
@@ -275,8 +289,10 @@ async def delete_entry(
 @app.post("/api/lookup", response_model=LookupResponse)
 async def lookup(
     body: LookupRequest,
+    request: Request,
     workspace_id: str = Depends(get_workspace_id),
 ) -> LookupResponse:
+    await _enforce_rate_limit(request, "lookup", limit=RATE_LIMIT_LOOKUP_PER_MIN)
     tenant_clean = body.tenant_id.strip().lower()
     if not TENANT_ID_PATTERN.match(tenant_clean):
         raise HTTPException(status_code=422, detail="Invalid tenant identifier format.")

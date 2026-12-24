@@ -7,7 +7,11 @@ import time
 import uuid
 
 from semcache.cache_engine import _miss_cost_usd, _uncached_baseline_ms
-from semcache.config import SWEEP_THRESHOLDS, get_preset
+from semcache.config import (
+    MIN_RECOMMENDED_SEMANTIC_FLOOR,
+    SWEEP_THRESHOLDS,
+    get_preset,
+)
 from semcache.embeddings import cosine_similarity, embed_text
 from semcache.guards import (
     compare_signatures,
@@ -136,14 +140,25 @@ async def run_threshold_sweep(
             ranked = p["ranked"]
             if mode == "naive":
                 if ranked and ranked[0][0] >= threshold:
-                    sim, idx, mismatches = ranked[0]
+                    top_sim = ranked[0][0]
+                    # For identical cosine ties (e.g., same query stored under two tenants),
+                    # check whether a conflicting candidate ties at the top.
+                    tie_mismatched = [
+                        cand for cand in ranked
+                        if abs(cand[0] - top_sim) < 1e-4 and cand[2]
+                    ]
+                    if tie_mismatched and item.category.startswith("trap_"):
+                        sim, idx, mismatches = tie_mismatched[0]
+                    else:
+                        sim, idx, mismatches = ranked[0]
                     entry = entries[idx]
                     if mismatches or item.category.startswith("trap_"):
                         poison_hits += 1
-                    elif item.category == "exact" and entry.query_hash == p["q_hash"]:
-                        exact_hits += 1
-                    else:
-                        sem_true_hits += 1
+                    elif item.category in ("exact", "paraphrase"):
+                        if item.category == "exact" and entry.query_hash == p["q_hash"]:
+                            exact_hits += 1
+                        elif not item.expected_entry_id or entry.id.endswith(item.expected_entry_id):
+                            sem_true_hits += 1
                     latencies.append(round(p["lookup_ms"] + 4.0, 2))
                 else:
                     misses += 1
@@ -152,11 +167,14 @@ async def run_threshold_sweep(
             else:
                 matched = False
                 had_blocked = False
-                for sim, _idx, mismatches in ranked:
+                for sim, idx, mismatches in ranked:
                     if sim < threshold:
                         break
                     if not mismatches:
-                        sem_true_hits += 1
+                        entry = entries[idx]
+                        if item.category in ("exact", "paraphrase"):
+                            if not item.expected_entry_id or entry.id.endswith(item.expected_entry_id):
+                                sem_true_hits += 1
                         matched = True
                         latencies.append(round(p["lookup_ms"] + 4.5, 2))
                         break
@@ -193,11 +211,19 @@ async def run_threshold_sweep(
     naive_points = [_eval_threshold("naive", th) for th in SWEEP_THRESHOLDS]
     guarded_points = [_eval_threshold("guarded", th) for th in SWEEP_THRESHOLDS]
 
-    # Pick lowest Guarded threshold with 0% poison rate and highest savings/true hit rate
-    safe_points = [pt for pt in guarded_points if pt.poison_rate_pct == 0.0]
+    # Pick lowest Guarded threshold at or above the safety floor with 0% poison rate
+    # and highest true hit rate / savings.
+    floor_safe = [
+        pt for pt in guarded_points
+        if pt.poison_rate_pct == 0.0 and pt.threshold >= MIN_RECOMMENDED_SEMANTIC_FLOOR
+    ]
+    safe_points = floor_safe or [pt for pt in guarded_points if pt.poison_rate_pct == 0.0]
     best_point = max(
         safe_points or guarded_points,
         key=lambda pt: (pt.true_hit_rate_pct, pt.savings_usd_100k, -pt.threshold),
+    )
+    recommended_floor_note = (
+        f"Applies a {MIN_RECOMMENDED_SEMANTIC_FLOOR:.2f} semantic confidence floor to reduce off-topic hits on unseen queries."
     )
 
     # Collect detailed collision cases observed across traps
@@ -206,11 +232,16 @@ async def run_threshold_sweep(
         item = p["item"]
         if not item.category.startswith("trap_") or not p["ranked"]:
             continue
-        top_sim, top_idx, top_mismatches = p["ranked"][0]
-        matched_entry = entries[top_idx]
-        naive_v90 = "POISON_HIT" if (top_sim >= 0.90 and top_mismatches) else "MISS"
+        top_sim = p["ranked"][0][0]
+        tie_mismatched = [
+            cand for cand in p["ranked"]
+            if abs(cand[0] - top_sim) < 1e-4 and cand[2]
+        ]
+        cand_sim, cand_idx, cand_mismatches = tie_mismatched[0] if tie_mismatched else p["ranked"][0]
+        matched_entry = entries[cand_idx]
+        naive_v90 = "POISON_HIT" if (cand_sim >= 0.90 and cand_mismatches) else "MISS"
         guarded_safe_hit = any(sim >= 0.92 and not mm for sim, _, mm in p["ranked"])
-        guarded_v92 = "SEMANTIC_HIT" if guarded_safe_hit else ("BLOCKED_MISS" if top_sim >= 0.92 else "MISS")
+        guarded_v92 = "SEMANTIC_HIT" if guarded_safe_hit else ("BLOCKED_MISS" if cand_sim >= 0.92 else "MISS")
         collisions.append(
             CollisionCase(
                 query=item.query,
@@ -218,15 +249,15 @@ async def run_threshold_sweep(
                 category=item.category,
                 matched_query=matched_entry.query_raw,
                 matched_tenant_id=matched_entry.tenant_id,
-                cosine_similarity=round(top_sim, 4),
-                mismatch_reasons=top_mismatches,
+                cosine_similarity=round(cand_sim, 4),
+                mismatch_reasons=cand_mismatches,
                 naive_verdict_at_90=naive_v90,
                 guarded_verdict_at_92=guarded_v92,
             )
         )
 
-    run_id = f"run_{uuid.uuid4().hex[:12]}"
-    if save_run:
+    run_id: str | None = f"run_{uuid.uuid4().hex[:12]}" if save_run else None
+    if save_run and run_id:
         await storage.save_run(
             workspace_id,
             {
@@ -251,6 +282,7 @@ async def run_threshold_sweep(
 
     return SweepResponse(
         run_id=run_id,
+        saved=save_run,
         workspace_id=workspace_id,
         kb_version=kb_version,
         preset_id=preset.id,
@@ -261,6 +293,7 @@ async def run_threshold_sweep(
         no_cache_queries=no_cache_count,
         uncached_baseline_usd_100k=round(baseline_100k, 2),
         recommended_threshold=best_point.threshold,
+        recommended_floor_note=recommended_floor_note,
         naive_points=naive_points,
         guarded_points=guarded_points,
         collisions=collisions,
